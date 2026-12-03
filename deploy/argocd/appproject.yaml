@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: hello-api-project
+  namespace: argocd
+spec:
+  description: "Project for hello-api application"
+
+  sourceRepos:
+    - "https://github.com/sithukyaw666/devops.git"
+
+  destinations:
+    - namespace: hello-api-dev
+      server: https://kubernetes.default.svc
+
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: "gateway.networking.k8s.io"
+      kind: GatewayClass
+
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

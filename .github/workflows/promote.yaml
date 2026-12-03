@@ -1,0 +1,137 @@
+name: promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Target release tag to promote to prod (e.g. v1.2.3)"
+        required: true
+        type: string
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: promote-prod
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/hello-api
+  CRANE_VERSION: v0.20.6
+  KUSTOMIZE_VERSION: v5.8.3
+
+jobs:
+  promote:
+    name: Promote Image to Prod
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          token: ${{ secrets.GIT_TOKEN }}
+
+      - name: Determine target version tag
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET_TAG="$INPUT_VERSION"
+          else
+            TARGET_TAG="$GITHUB_REF_NAME"
+          fi
+          TARGET_TAG=$(printf '%s' "$TARGET_TAG" | tr -d '[:space:]')
+          if ! printf '%s' "$TARGET_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag must look like v1.2.3 (got: '${TARGET_TAG}')"
+            exit 1
+          fi
+          echo "tag=${TARGET_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Read image tag from dev overlay
+        id: dev_overlay
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          IMAGE=$(printf '%s/%s' "$REGISTRY" "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+          SOURCE_TAG=$(IMAGE="$IMAGE" yq '.images[] | select(.name == env(IMAGE)) | .newTag' deploy/kustomize/overlays/dev/kustomization.yaml)
+          if [ -z "$SOURCE_TAG" ] || [ "$SOURCE_TAG" = "null" ]; then
+            echo "::error::Could not find newTag for ${IMAGE} in deploy/kustomize/overlays/dev/kustomization.yaml"
+            exit 1
+          fi
+          if [ "$EVENT_NAME" = "push" ] && [ "$SOURCE_TAG" != "sha-${GITHUB_SHA}" ]; then
+            echo "::error::Tagged commit (sha-${GITHUB_SHA}) is not what dev is running (${SOURCE_TAG})"
+            exit 1
+          fi
+          echo "source_tag=${SOURCE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Found dev overlay tag: ${SOURCE_TAG}"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install crane
+        uses: imjasonh/setup-crane@v0.4
+        with:
+          version: ${{ env.CRANE_VERSION }}
+
+      - name: Verify dev image and retag in GHCR
+        env:
+          SOURCE_TAG: ${{ steps.dev_overlay.outputs.source_tag }}
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          IMAGE=$(printf '%s/%s' "$REGISTRY" "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+          if ! SRC_DIGEST=$(crane digest "${IMAGE}:${SOURCE_TAG}"); then
+            echo "::error::Source image ${IMAGE}:${SOURCE_TAG} does not exist in ${REGISTRY}"
+            exit 1
+          fi
+          if DST_DIGEST=$(crane digest "${IMAGE}:${TARGET_TAG}" 2>/dev/null); then
+            if [ "$SRC_DIGEST" != "$DST_DIGEST" ]; then
+              echo "::error::${TARGET_TAG} already exists with a different digest (${DST_DIGEST} != ${SRC_DIGEST})"
+              exit 1
+            fi
+            echo "Already promoted (${TARGET_TAG} -> ${DST_DIGEST}), continuing"
+          else
+            crane tag "${IMAGE}:${SOURCE_TAG}" "${TARGET_TAG}"
+            echo "Promoted ${IMAGE}:${SOURCE_TAG} -> ${IMAGE}:${TARGET_TAG}"
+          fi
+
+      - name: Install kustomize
+        run: |
+          curl -sSfL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" | sudo tar -xz -C /usr/local/bin kustomize
+
+      - name: Update prod overlay image tag and deploy timestamp
+        env:
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          IMAGE=$(printf '%s/%s' "$REGISTRY" "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+          DEPLOY_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          cd deploy/kustomize/overlays/prod
+          kustomize edit set image \
+            "${IMAGE}=${IMAGE}:${TARGET_TAG}"
+          kustomize edit set annotation \
+            "deploy.timestamp:${DEPLOY_TIMESTAMP}"
+
+      - name: Commit and push updated prod kustomization
+        env:
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add deploy/kustomize/overlays/prod/kustomization.yaml
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "chore(promote): update prod hello-api image to ${TARGET_TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
