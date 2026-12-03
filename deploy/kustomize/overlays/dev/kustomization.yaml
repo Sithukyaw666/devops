@@ -8,7 +8,7 @@ resources:
 
 
 images:
-  - name: docker.io/hello-api-hub/hello-api
+  - name: ghcr.io/sithukyaw666/hello-api
     newTag: "v0.0.1"
 
 labels:
