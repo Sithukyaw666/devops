@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hello-api
+  namespace: hello-api
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: hello-api

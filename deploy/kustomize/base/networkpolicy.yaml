@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hello-api-allow
+  namespace: hello-api
+spec:
+  podSelector:
+    matchLabels:
+      app: hello-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: hello-api
+    - from:
+        - ipBlock:
+            cidr: 10.0.20.0/24 #regional proxy subnet
+        - ipBlock:
+            cidr: 35.191.0.0/16 #healthcheck
