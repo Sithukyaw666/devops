@@ -5,6 +5,7 @@ namespace: hello-api-dev
 
 resources:
 - ../../base
+- gatewayclass.yaml
 
 
 images:
@@ -51,6 +52,9 @@ patches:
     - op: replace
       path: /spec/listeners/0/hostname
       value: dev.hello-api.com
+    - op: replace
+      path: /spec/gatewayClassName
+      value: eg
   target:
     kind: Gateway
     name: hello-api-gateway
