@@ -4,64 +4,64 @@ kind: Kustomization
 namespace: hello-api
 
 resources:
-  - ../../base
+- ../../base
 
 components:
-  - ../../components
+- ../../components
 
 images:
-  - name: ghcr.io/sithukyaw666/hello-api
-    newTag: "v0.0.1"
+- name: ghcr.io/sithukyaw666/hello-api
+  newName: ghcr.io/sithukyaw666/hello-api
+  newTag: sha-9cf22410e9e494722c101c2602f2fed576edda01
 
 labels:
-  - pairs:
-      environment: production
-    includeSelectors: true
-    includeTemplates: true
+- includeSelectors: true
+  includeTemplates: true
+  pairs:
+    environment: production
 
 commonAnnotations:
-  deploy.timestamp: placeholder   
+  deploy.timestamp: placeholder
+
 
 patches:
-  - patch: |-
-      apiVersion: apps/v1
-      kind: Deployment
-      metadata:
-        name: hello-api
-      spec:
-        template:
-          spec:
-            containers:
-              - name: hello-api
-                resources:
-                  requests:
-                    cpu: "100m"
-                    memory: "64Mi"
-                  limits:
-                    cpu: "500m"
-                    memory: "256Mi"
-  - target:
-      kind: HTTPRoute
-      name: hello-api-httproute
-    patch: |-
-      - op: replace
-        path: /spec/hostnames/0
-        value: prod.hello-api.com
-
-  - target:
-      kind: Gateway
-      name: hello-api-gateway
-    patch: |-
-      - op: replace
-        path: /spec/listeners/0/hostname
-        value: prod.hello-api.com
+- patch: |-
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: hello-api
+    spec:
+      template:
+        spec:
+          containers:
+            - name: hello-api
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "64Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "256Mi"
+- patch: |-
+    - op: replace
+      path: /spec/hostnames/0
+      value: prod.hello-api.com
+  target:
+    kind: HTTPRoute
+    name: hello-api-httproute
+- patch: |-
+    - op: replace
+      path: /spec/listeners/0/hostname
+      value: prod.hello-api.com
+  target:
+    kind: Gateway
+    name: hello-api-gateway
 
 
 configMapGenerator:
-  - name: hello-api-env
-    literals:
-      - APP_ENV=production
-      - LOG_LEVEL=info
+- literals:
+  - APP_ENV=production
+  - LOG_LEVEL=info
+  name: hello-api-env
 
-generatorOptions:
-  disableNameSuffixHash: false
+generatorOptions: {}
