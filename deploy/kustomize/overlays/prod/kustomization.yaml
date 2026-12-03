@@ -12,7 +12,7 @@ components:
 images:
 - name: ghcr.io/sithukyaw666/hello-api
   newName: ghcr.io/sithukyaw666/hello-api
-  newTag: sha-58ee7cb255ba2e547e3140a484024fddf97b2a66
+  newTag: sha-62dca6e962fa595905eab9e32ad190a1256b57c2
 
 labels:
 - includeSelectors: true
@@ -21,7 +21,7 @@ labels:
     environment: production
 
 commonAnnotations:
-  deploy.timestamp: "2026-12-03T07:09:10Z"
+  deploy.timestamp: "2026-12-03T07:59:17Z"
 
 
 patches:
