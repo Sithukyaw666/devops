@@ -104,23 +104,30 @@ jobs:
           curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
           sudo mv kustomize /usr/local/bin/
 
-      - name: Update image tag and deploy timestamp in overlay
+      - name: Update image tag and deploy timestamp in overlays
         env:
           NEW_TAG: sha-${{ github.sha }}
         run: |
           IMAGE=$(printf '%s/%s' "$REGISTRY" "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
-          cd deploy/kustomize/overlays/prod
-          kustomize edit set image \
-            "${IMAGE}=${IMAGE}:${NEW_TAG}"
-          kustomize edit set annotation \
-            "deploy.timestamp:$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          DEPLOY_TIMESTAMP=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          for overlay in dev prod; do
+            (
+              cd "deploy/kustomize/overlays/${overlay}"
+              kustomize edit set image \
+                "${IMAGE}=${IMAGE}:${NEW_TAG}"
+              kustomize edit set annotation \
+                "deploy.timestamp:${DEPLOY_TIMESTAMP}"
+            ) || exit 1
+          done
 
-      - name: Commit and push updated kustomization
+      - name: Commit and push updated kustomizations
         env:
           NEW_TAG: sha-${{ github.sha }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add deploy/kustomize/overlays/prod/kustomization.yaml
+          git add \
+            deploy/kustomize/overlays/dev/kustomization.yaml \
+            deploy/kustomize/overlays/prod/kustomization.yaml
           git commit -m "chore(deploy): update hello-api image to ${NEW_TAG} [skip ci]"
           git push
